@@ -1,6 +1,6 @@
 /* Riyaz's own offline helper. It covers only /riyaz/, so this app never shows another app's page
    and no other app on this site answers for it. Newest copy from the network first; the saved copy when offline. */
-var CACHE = 'riyaz-v2';
+var CACHE = 'riyaz-v3';
 var CORE = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', function(e){
   self.skipWaiting();

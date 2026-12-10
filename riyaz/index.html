@@ -547,16 +547,56 @@ function detect(buf, sr, slack){   // slack (for a song with backing): take the 
   return { hz:sr / (best + shift), clarity:Math.max(0, 1 - b), rms:rms };
 }
 
-var mic = { on:false, stream:null, an:null, buf:null };
+var mic = { on:false, stream:null, an:null, buf:null, sink:null };
+/* Phones need care: iPhone Safari can leave the audio engine paused once the mic opens, only feeds an analyser that
+   leads to an output, and sometimes gives pure silence until the audio engine is rebuilt. Each case is handled below. */
+function micWhy(e){
+  var n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError')
+    return 'Microphone permission is off for this site. iPhone: tap aA in the address bar, then Website Settings, Microphone, Allow (and Settings › Safari › Microphone › Allow). Android: tap the icon left of the address, Permissions, Microphone, Allow. Then press Start again.';
+  if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'No microphone was found on this device.';
+  if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError')
+    return 'Another app is using the microphone (a call, a voice note, another tab or app). Close it and press Start again.';
+  return 'Could not start the microphone' + (n ? ' (' + n + ')' : '') + '. Close the app fully, open it again and press Start.';
+}
+function micWire(c){
+  var src = c.createMediaStreamSource(mic.stream); mic.an = c.createAnalyser(); mic.an.fftSize = 2048; mic.buf = new Float32Array(2048);
+  mic.sink = c.createGain(); mic.sink.gain.value = 0;               // silent path to the speaker so Safari keeps the mic flowing
+  src.connect(mic.an); mic.an.connect(mic.sink); mic.sink.connect(c.destination);
+}
+function micSilent(){   // true when the mic delivers only exact zeros for about half a second (a real mic always has some noise)
+  return new Promise(function(res){
+    var n = 0, iv = setInterval(function(){
+      if (!mic.an){ clearInterval(iv); res(false); return; }
+      mic.an.getFloatTimeDomainData(mic.buf);
+      for (var i = 0; i < mic.buf.length; i++) if (mic.buf[i] !== 0){ clearInterval(iv); res(false); return; }
+      if (++n >= 6){ clearInterval(iv); res(true); }
+    }, 100);
+  });
+}
+function wake(c){ return c.resume ? c.resume().catch(function(){}) : Promise.resolve(); }
 function micStart(){
   if (mic.on) return Promise.resolve();
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This browser cannot use the microphone. Open the page in Chrome or Safari.'));
-  var c = ac();
-  return navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } }).then(function(s){
-    mic.stream = s; var src = c.createMediaStreamSource(s); mic.an = c.createAnalyser(); mic.an.fftSize = 2048; src.connect(mic.an); mic.buf = new Float32Array(2048); mic.on = true;
-  }, function(){ throw new Error('The microphone is blocked. Allow it for this site in your browser settings, then press Start again.'); });
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return Promise.reject(new Error('This browser cannot use the microphone. Open the link in Safari (iPhone) or Chrome (Android), not inside another app.'));
+  wake(ac());   // started inside the tap, which phones require
+  var md = navigator.mediaDevices;
+  return md.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } })
+    .catch(function(e){ if (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError')) return md.getUserMedia({ audio:true }); throw e; })
+    .then(function(s){
+      mic.stream = s; var c = ac();
+      return wake(c).then(function(){ micWire(c); return micSilent(); }).then(function(silent){
+        if (!silent) return;
+        if (songTap || run) return;
+        var drone = !!droneT; if (drone) droneOff();
+        try { AC.close(); } catch(e){} AC = null; master = null;       // rebuild the audio engine, then try once more
+        c = ac(); if (drone) droneOn();
+        return wake(c).then(function(){ micWire(c); });   // carry on: a very quiet room can also read as silence
+      });
+    })
+    .then(function(){ mic.on = true; }, function(e){ micStop(); throw new Error(e && e.riyaz ? e.message : micWhy(e)); });
 }
-function micStop(){ if (mic.stream) mic.stream.getTracks().forEach(function(t){ t.stop(); }); mic.on = false; mic.stream = null; mic.an = null; }
+function micStop(){ if (mic.stream) mic.stream.getTracks().forEach(function(t){ t.stop(); }); if (mic.sink){ try { mic.sink.disconnect(); } catch(e){} } mic.on = false; mic.stream = null; mic.an = null; mic.sink = null; }
 
 /* ================= the melody of a loaded song =================
    The file is decoded, mixed to one channel at about 11 kHz with the bass taken out, and its pitch is read every
