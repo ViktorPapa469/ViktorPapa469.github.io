@@ -111,6 +111,7 @@ canvas#roll{display:block;width:100%;height:250px}
 .notation span.cur{background:var(--accent);color:var(--accent-ink)}
 .notation span.good{color:var(--ok)} .notation span.low{color:var(--flat)} .notation span.high{color:var(--sharp)}
 .pieces{display:flex;flex-direction:column;gap:8px}
+.how{margin:8px 0 0;padding-left:20px;color:var(--muted);font-size:14px;line-height:1.45} .how li{margin:3px 0}
 .piece{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface);text-align:left;width:100%}
 .piece.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
 .piece .t{flex:1;min-width:0} .piece .t b{display:block;font-weight:600} .piece .t span{font-size:13px;color:var(--muted)}
@@ -251,7 +252,7 @@ details ul,details ol{margin:0;padding-left:20px;display:flex;flex-direction:col
 
 <!-- ---------- PRACTICE ---------- -->
 <section id="p-practice" class="stack" hidden>
-  <div><h2 id="prTitle">Practice</h2><p class="muted" id="prSub">Pick a piece, press Start and sing. Headphones give the most accurate reading.</p></div>
+  <div><h2 id="prTitle">Practice</h2><p class="muted" id="prSub">Pick a piece, press Start and sing. Headphones give the most accurate reading.</p><ol class="how" id="prHow" hidden></ol></div>
 
   <div class="stage">
     <canvas id="roll" aria-label="Pitch graph: target notes as bars, your voice as a line"></canvas>
@@ -426,6 +427,13 @@ function parse(str){
   return out;
 }
 var PIECES = [
+  /* Sur basics: for anyone told they are "besura". Hearing and matching first, one note at a time. */
+  { id:'sur1', name:'Sur 1: lock onto Sa', sub:'Hum one note with the guide tone until it stops wobbling', lv:'Start here', bpm:60, s:"S - - - , S - - - , S - - - , S - - -",
+    how:['Press Listen first and just hear Sa.', 'Press Start and hum it softly on "mmm". No words yet.', 'Slide your voice slowly up and down, like a siren, until it locks: smooth and buzzy, not wobbly. That lock is sur.', 'Watch the graph: your line should sit on the Sa line. Above it means too high, below it too low.', 'Not sure you can hear pitch? On the Learn page, tap two different swaras and say which one is higher.'] },
+  { id:'sur2', name:'Sur 2: Sa and Re', sub:'Two neighbouring notes, held and swapped', lv:'Start here', bpm:60, s:"S - - - R - - - S - - - R - - - S - - -",
+    how:['Lock onto Sa first, then step up to Re.', 'If you land off the line, slide slowly until the graph shows you on it, then hold.', 'Move on only when Sur 1 feels easy.'] },
+  { id:'sur3', name:'Sur 3: Sa Re Ga', sub:'Three notes up and back down', lv:'Start here', bpm:60, s:"S - R - G - - - , G - R - S - - - , S R G R S - - -",
+    how:['Warm up with Sur 1 for a minute before this one.', 'Go slowly: accuracy first, speed later.', '5 to 10 minutes a day is enough. Most people hear real progress within a few weeks.'] },
   { id:'aroha', name:'Aroha and avroha', sub:'All seven shuddha swaras, up and down', lv:'Start here', bpm:60, s:"S R G M P D N S' - , S' N D P M G R S -" },
   { id:'long', name:'Long notes', sub:'Four beats on each note, for a steady voice', lv:'Start here', bpm:60, s:"S - - - R - - - G - - - M - - - P - - - M - - - G - - - R - - - S - - -" },
   { id:'al1', name:'Alankar 1', sub:'S R G, R G M, G M P…', lv:'Easy', bpm:76, s:"S R G - R G M - G M P - M P D - P D N - D N S' - S' N D - N D P - D P M - P M G - M G R - G R S -" },
@@ -855,9 +863,13 @@ function listen(){
   var c = ac(), s = schedule(c, master, cur.notes, noteSecs, c.currentTime + 0.1, 0.2, stHz); listenNodes = s.nodes; setButtons();
   listenT = setTimeout(function(){ listenNodes = null; setButtons(); }, (s.end - c.currentTime) * 1000 + 100);
 }
+function showHow(list){   // step-by-step tips for a piece, shown under its description
+  var o = $('#prHow'); o.textContent = ''; o.hidden = !(list && list.length);
+  (list || []).forEach(function(t){ o.append(el('li', { text:t })); });
+}
 function pickPiece(p){
   if (run) finish(); stopListen(); mode = 'piece'; cur = p; freeName = ''; SONG = null; $('#legend').hidden = true; try { $('#player').pause(); } catch(e){} $('#tempo').value = p.bpm; $('#tempoVal').textContent = p.bpm;
-  $('#prTitle').textContent = p.name; $('#prSub').textContent = p.sub + '.'; $('#notationCard').hidden = false; $('#tempoRow').hidden = false; $('#player').hidden = true;
+  $('#prTitle').textContent = p.name; $('#prSub').textContent = p.sub + '.'; showHow(p.how); $('#notationCard').hidden = false; $('#tempoRow').hidden = false; $('#player').hidden = true;
   renderPieces(); renderNotation(); renderSongs(); setButtons(); readColors(); sizeCanvas(); draw(0);
 }
 function renderPieces(){
@@ -898,7 +910,7 @@ function dbDo(modeS, fn){ return db().then(function(d){ return new Promise(funct
 function useSong(name, blob, mel){
   if (run) finish(); stopListen(); mode = 'free'; freeName = name; if (songUrl) URL.revokeObjectURL(songUrl); songUrl = URL.createObjectURL(blob);
   var au = $('#player'); au.src = songUrl; au.hidden = false; SONG = mel && mel.midi ? melodyStats(mel) : null;
-  $('#prTitle').textContent = name; $('#notationCard').hidden = true; $('#tempoRow').hidden = true;
+  $('#prTitle').textContent = name; showHow(null); $('#notationCard').hidden = true; $('#tempoRow').hidden = true;
   function ready(){
     $('#legend').hidden = !SONG;
     $('#prSub').textContent = SONG ? 'The yellow line is the song. Wear headphones, press Start listening and sing along.' : 'Your song. Wear headphones, press Start listening and sing along.';
